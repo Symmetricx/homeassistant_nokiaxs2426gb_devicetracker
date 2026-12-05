@@ -4,6 +4,7 @@ from __future__ import print_function
 import logging
 import requests
 import os
+import re
 import urllib
 
 from collections import namedtuple
@@ -28,8 +29,41 @@ Device = namedtuple(
         "mac",
         "name",
         "ip",
+        "attributes",
     ],
+    defaults=[None],
 )
+
+_SKIP_ATTRIBUTES = {"Active"}
+
+
+def _snake_case(key):
+    """Convert a router key (CamelCase, acronyms, X_ALU_COM_ prefix) to snake_case."""
+    key = re.sub(r"^X_ALU_COM_", "", str(key)).lstrip("_")
+    key = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", key)
+    key = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key)
+    return key.lower()
+
+
+def _collect_attributes(*records):
+    """Merge router records into a snake_case dict, dropping empty values."""
+    attrs = {}
+    for record in records:
+        for key, value in (record or {}).items():
+            if key in _SKIP_ATTRIBUTES or value is None or isinstance(value, (dict, list)):
+                continue
+            if isinstance(value, str) and not value.strip():
+                continue
+            attrs[_snake_case(key)] = value
+    return attrs
+
+
+def _pick(*values):
+    """Return the first non-empty string value."""
+    for value in values:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 class Nokia(object):
@@ -285,8 +319,8 @@ class Nokia(object):
             _LOGGER.debug('Got %s devices', len(device_cfg))
 
             # Maak een mapping van MACAddress naar HostName uit alias_cfg
-            mac_to_hostname = {
-                entry["MACAddress"].lower(): entry.get("HostName", "")
+            mac_to_alias = {
+                entry["MACAddress"].lower(): entry
                 for entry in alias_cfg
                 if entry.get("MACAddress")
             }
@@ -297,14 +331,23 @@ class Nokia(object):
                 _LOGGER.debug(device)
                 # Only active devices
                 if device.get('Active') == 1:
-                    mac_address = device.get("MACAddress", "").upper()
+                    mac_address = (device.get("MACAddress") or "").upper()
+                    alias = mac_to_alias.get(mac_address.lower(), {})
                     hostname = (
-                        mac_to_hostname.get(mac_address.lower())
-                        or device.get("HostName")
+                        _pick(
+                            alias.get("HostAlias"),
+                            alias.get("HostName"),
+                            device.get("HostName"),
+                        )
+                        or mac_address
                         or "Unknown"
                     )
-                    ip_address = device.get("IPAddress", "Unknown")
-                    last_results.append(Device(mac_address, hostname, ip_address))
+                    ip_address = device.get("IPAddress") or "Unknown"
+                    attributes = _collect_attributes(device, alias)
+                    attributes["mac_address"] = mac_address
+                    last_results.append(
+                        Device(mac_address, hostname, ip_address, attributes)
+                    )
 
             # replace the last results list, any devices that left will eventually report "not_home"
             self.last_results = last_results

@@ -96,6 +96,11 @@ class NokiaScannerEntity(NokiaBaseEntity, ScannerEntity):
         return self._hostname
 
     @property
+    def extra_state_attributes(self) -> dict:
+        """Return extra router properties of the device."""
+        return dict(self._device.get("attributes") or {})
+
+    @property
     def icon(self) -> str:
         """Return device icon."""
         if self.is_connected:
