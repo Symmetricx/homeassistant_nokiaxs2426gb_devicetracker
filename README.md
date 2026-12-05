@@ -39,3 +39,7 @@ Reboot Home Assistant
 
 Install via HACS Community Store: [http://hacs.xyz/](https://hacs.xyz/)
 
+
+## Device tracker attributes
+Each device tracker entity exposes the router's properties as attributes (e.g. `host_alias`, `device_category`, `manufacturer`, `ip_address`, `mac_address`, `address_source`, `interface_type`, `last_active_time`). Empty values are omitted. The entity name is the router alias, else the hostname, else the MAC address. See the entity's *Attributes* in the more-info dialog or *Developer Tools -> States*.
+
